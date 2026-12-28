@@ -221,7 +221,13 @@ requires '_shv_toolkit';
 
 around apply => sub {
 	my ($next, $self, $other, %args) = (shift, shift, @_);
-	$other = $self->_shv_toolkit->meta_hack( $other );
+	# Do not hack a composite role while Mouse is still building it:
+	# meta_hack reinitialises the metarole, returning a replacement
+	# object, so anything applied afterwards would be lost when
+	# Mouse::Meta::Role::Composite->new returns the original object.
+	# The combine hack below hacks the finished composite instead.
+	$other = $self->_shv_toolkit->meta_hack( $other )
+		unless $other->isa( 'Mouse::Meta::Role::Composite' );
 	$self->$next( $other, %args );
 };
 
@@ -240,7 +246,14 @@ do {
 				: ();
 		} @roles;
 		if ($hack) {
+			# meta_hack reinitialises the metarole, which resets
+			# these fields, so preserve what composition built.
+			my %saved = map {
+				$_ => $combined->{$_}
+			} grep exists $combined->{$_},
+				qw( attributes methods roles required_methods );
 			$combined = $hack->meta_hack( $combined );
+			$combined->{$_} = $saved{$_} for keys %saved;
 		}
 		return $combined;
 	};
